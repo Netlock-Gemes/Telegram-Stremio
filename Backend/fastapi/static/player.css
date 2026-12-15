@@ -89,7 +89,8 @@
 .hp-dur { color: rgba(255,255,255,.55); }
 
 .hp-vol { display: none; align-items: center; }
-@media (min-width: 768px) { .hp-vol { display: flex; } }
+/* Only with a mouse: on a touch screen the phone's own buttons or a swipe change the sound */
+@media (hover: hover) and (pointer: fine) { .hp-vol { display: flex; } }
 .hp-vol input { width: 0; height: 4px; opacity: 0; cursor: pointer; accent-color: var(--hp-accent); transition: width .2s ease, opacity .2s ease; }
 .hp-vol:hover input, .hp-vol input:focus-visible { width: 80px; opacity: 1; }
 

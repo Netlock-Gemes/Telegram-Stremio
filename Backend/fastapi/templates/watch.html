@@ -3,7 +3,7 @@
 {% block title %}Watch {{ watch.title }} - HRCinevon{% endblock %}
 
 {% block content %}
-<link rel="stylesheet" href="/static/player.css?v=5">
+<link rel="stylesheet" href="/static/player.css?v=6">
 <style>
   .w-back { display: inline-flex; align-items: center; gap: .5rem; font-size: .875rem; color: var(--text-sec); text-decoration: none; transition: color .15s var(--ease); }
   .w-back:hover { color: var(--text); }
@@ -94,7 +94,7 @@
 {% endif %}
 
 {% if playable %}
-<script src="/static/player.js?v=5"></script>
+<script src="/static/player.js?v=6"></script>
 <script>
 (function () {
   const W = {{ watch | tojson }};
