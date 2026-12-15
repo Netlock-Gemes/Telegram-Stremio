@@ -2,7 +2,7 @@
  * A vanilla port of the HR-FileStream player: controls hide while playing, the seek bar shows
  * what's buffered and seeks only on release (dragging doesn't fire a burst of range requests),
  * double tap on a side skips, press and hold plays at 2x, swipes work as in MX Player
- * (across seeks, up/down on the left is brightness; the phone's own buttons change the volume), and the usual desktop keys work.
+ * (across seeks, up/down on the left is brightness, on the right the player's volume), and the usual desktop keys work.
  */
 (function () {
   "use strict";
@@ -337,10 +337,10 @@
     video.addEventListener("pointerleave", () => { endSwipe(true); endHold(); });
 
     // ---- swipes, as in MX Player (touch only)
-    function showLevel(value) {
+    function showLevel(kind, value) {
       levelEl.hidden = false;
-      levelEl.querySelector("i").innerHTML = icon("sun", 20);
-      levelEl.querySelector(".hp-level-track span").style.width = ((value - LIGHT_MIN) / (LIGHT_MAX - LIGHT_MIN)) * 100 + "%";
+      levelEl.querySelector("i").innerHTML = icon(kind === "light" ? "sun" : value === 0 ? "volx" : "vol2", 20);
+      levelEl.querySelector(".hp-level-track span").style.width = (kind === "light" ? (value - LIGHT_MIN) / (LIGHT_MAX - LIGHT_MIN) : value) * 100 + "%";
       levelEl.querySelector(".hp-level-pct").textContent = Math.round(value * 100) + "%";
     }
     video.addEventListener("pointerdown", (e) => {
@@ -359,7 +359,7 @@
           swipe.kind = "seek";
           swipe.from = video.seeking && pending !== null ? pending : video.currentTime;
         } else if (swipe.left) { swipe.kind = "light"; swipe.from = light; }
-        else swipe.kind = "none"; // a web page can't change the phone's volume
+        else { swipe.kind = "volume"; swipe.from = video.muted ? 0 : video.volume; }
         clearTimeout(tapTimer); clearTimeout(levelTimer);
       }
       if (swipe.kind === "seek") {
@@ -371,10 +371,14 @@
         seekPv.querySelector("span").textContent = `${clock(to)} / ${clock(video.duration)}`;
         clearTimeout(hideTimer); setControls(true);
         paint();
-      } else if (swipe.kind === "light") {
+      } else if (swipe.kind === "volume") {
+        const value = Math.min(Math.max(swipe.from - dy / (swipe.height * 0.6), 0), 1);
+        changeVolume(value);
+        showLevel("volume", value);
+      } else {
         light = Math.min(Math.max(swipe.from - (dy / (swipe.height * 0.6)) * (LIGHT_MAX - LIGHT_MIN), LIGHT_MIN), LIGHT_MAX);
         video.style.filter = light === 1 ? "" : `brightness(${light})`;
-        showLevel(light);
+        showLevel("light", light);
       }
     });
     /** Ends a swipe. Returns true when the press was a swipe, so it doesn't also count as a tap. */
