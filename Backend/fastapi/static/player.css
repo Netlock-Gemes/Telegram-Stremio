@@ -42,6 +42,19 @@
 .hp-toast[data-side="center"] { left: 50%; transform: translate(-50%, -50%); }
 @keyframes hp-fade { from { opacity: 0; } to { opacity: 1; } }
 
+/* Swipe feedback: seek preview and the volume / brightness level */
+.hp-video { touch-action: pan-y; }
+.hp-seekpv, .hp-level { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: none; background: rgba(0,0,0,.72); font-variant-numeric: tabular-nums; }
+.hp-seekpv[hidden], .hp-level[hidden] { display: none; }
+.hp-seekpv { padding: 10px 16px; border-radius: 6px; text-align: center; }
+.hp-seekpv b { display: block; font-size: 1.25rem; font-weight: 600; }
+.hp-seekpv span { display: block; font-size: .8rem; color: rgba(255,255,255,.75); }
+.hp-level { display: inline-flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 9999px; font-size: .85rem; }
+.hp-level i { display: grid; }
+.hp-level-track { position: relative; width: 112px; height: 4px; border-radius: 9999px; background: rgba(255,255,255,.25); }
+.hp-level-track span { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 9999px; background: var(--hp-accent); }
+.hp-level-pct { width: 40px; text-align: right; }
+
 .hp-bar {
   position: absolute; inset-inline: 0; bottom: 0;
   padding: 64px 12px max(.5rem, env(safe-area-inset-bottom, 0px));

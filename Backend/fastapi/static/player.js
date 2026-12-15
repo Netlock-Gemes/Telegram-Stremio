@@ -1,7 +1,8 @@
 /* HRCinevon web player.
  * A vanilla port of the HR-FileStream player: controls hide while playing, the seek bar shows
  * what's buffered and seeks only on release (dragging doesn't fire a burst of range requests),
- * double tap on a side skips, press and hold plays at 2x, and the usual desktop keys work.
+ * double tap on a side skips, press and hold plays at 2x, swipes work as in MX Player
+ * (across seeks, up/down on the left is brightness, on the right volume), and the usual desktop keys work.
  */
 (function () {
   "use strict";
@@ -12,6 +13,9 @@
   const HOLD_MS = 450;
   const HOLD_SPEED = 2;
   const HOLD_SLOP = 12; // a finger that moves further is scrolling, not holding
+  const SWIPE_SLOP = 14;
+  const SWIPE_SPAN = 120; // a swipe across the whole width moves this many seconds
+  const LIGHT_MIN = 0.2, LIGHT_MAX = 1.5;
 
   // Lucide icons (same set as HR-FileStream), drawn at one stroke weight
   const PATHS = {
@@ -26,6 +30,7 @@
     pip: '<path d="M2 10h6V4"/><path d="m2 4 6 6"/><path d="M21 10V7a2 2 0 0 0-2-2h-7"/><path d="M3 14v2a2 2 0 0 0 2 2h3"/><rect x="12" y="14" width="10" height="7" rx="1"/>',
     max: '<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>',
     min: '<path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
     ff: '<polygon points="13 19 22 12 13 5 13 19" fill="currentColor"/><polygon points="2 19 11 12 2 5 2 19" fill="currentColor"/>',
   };
   const icon = (name, size = 22) =>
@@ -54,6 +59,8 @@
         <span class="hp-spin" hidden><span></span></span>
         <span class="hp-boost" hidden>${HOLD_SPEED}× ${icon("ff", 16)}</span>
         <span class="hp-toast" hidden></span>
+        <span class="hp-seekpv" hidden><b></b><span></span></span>
+        <span class="hp-level" hidden><i></i><span class="hp-level-track"><span></span></span><span class="hp-level-pct"></span></span>
         <div class="hp-bar">
           <div class="hp-seek" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0">
             <span class="hp-track"><span class="hp-buf"></span><span class="hp-fill"></span></span>
@@ -98,6 +105,8 @@
     const spin = stage.querySelector(".hp-spin");
     const boostEl = stage.querySelector(".hp-boost");
     const toastEl = stage.querySelector(".hp-toast");
+    const seekPv = stage.querySelector(".hp-seekpv");
+    const levelEl = stage.querySelector(".hp-level");
     const bar = stage.querySelector(".hp-bar");
     const seek = stage.querySelector(".hp-seek");
     const buf = stage.querySelector(".hp-buf");
@@ -119,10 +128,11 @@
 
     let started = false, drag = null, target = null, pending = null, remaining = false;
     let hideTimer, tapTimer, holdTimer, toastTimer, lastTap = 0, holdFrom = null, held = null;
+    let swipe = null, preview = null, light = 1, levelTimer;
 
     // ---- helpers
     const playing = () => !video.paused && !video.ended;
-    const shown = () => (drag ?? target ?? video.currentTime) || 0;
+    const shown = () => (drag ?? preview ?? target ?? video.currentTime) || 0;
 
     function flash(text, side = "center") {
       toastEl.textContent = text;
@@ -317,9 +327,71 @@
         clearTimeout(holdTimer); holdFrom = null;
       }
     });
-    video.addEventListener("pointerup", (e) => { if (!endHold()) onScreenTap(e); });
-    video.addEventListener("pointercancel", endHold);
-    video.addEventListener("pointerleave", endHold);
+    video.addEventListener("pointerup", (e) => { if (endSwipe(true)) return; if (!endHold()) onScreenTap(e); });
+    video.addEventListener("pointercancel", () => { endSwipe(false); endHold(); });
+    video.addEventListener("pointerleave", () => { endSwipe(true); endHold(); });
+
+    // ---- swipes, as in MX Player (touch only)
+    function showLevel(kind, value) {
+      levelEl.hidden = false;
+      levelEl.querySelector("i").innerHTML = icon(kind === "light" ? "sun" : value === 0 ? "volx" : "vol2", 20);
+      levelEl.querySelector(".hp-level-track span").style.width = (kind === "light" ? (value - LIGHT_MIN) / (LIGHT_MAX - LIGHT_MIN) : value) * 100 + "%";
+      levelEl.querySelector(".hp-level-pct").textContent = Math.round(value * 100) + "%";
+    }
+    video.addEventListener("pointerdown", (e) => {
+      if (e.pointerType !== "touch" || !started || !failedEl.hidden) return;
+      const box = stage.getBoundingClientRect();
+      swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, left: e.clientX - box.left < box.width / 2, width: box.width, height: box.height, kind: null, from: 0, to: 0 };
+    });
+    video.addEventListener("pointermove", (e) => {
+      if (!swipe || swipe.id !== e.pointerId) return;
+      const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+      if (!swipe.kind) {
+        // Holding for 2x, or not moved far enough yet
+        if (held !== null || Math.hypot(dx, dy) < SWIPE_SLOP) return;
+        if (Math.abs(dx) > Math.abs(dy)) {
+          if (!Number.isFinite(video.duration)) { swipe = null; return; }
+          swipe.kind = "seek";
+          swipe.from = video.seeking && pending !== null ? pending : video.currentTime;
+        } else if (swipe.left) { swipe.kind = "light"; swipe.from = light; }
+        else { swipe.kind = "volume"; swipe.from = video.muted ? 0 : video.volume; }
+        clearTimeout(tapTimer); clearTimeout(levelTimer);
+      }
+      if (swipe.kind === "seek") {
+        const to = Math.min(Math.max(swipe.from + (dx / swipe.width) * Math.min(SWIPE_SPAN, video.duration), 0), video.duration);
+        const by = to - swipe.from;
+        swipe.to = preview = to;
+        seekPv.hidden = false;
+        seekPv.querySelector("b").textContent = (by < 0 ? "−" : "+") + clock(Math.abs(by));
+        seekPv.querySelector("span").textContent = `${clock(to)} / ${clock(video.duration)}`;
+        clearTimeout(hideTimer); setControls(true);
+        paint();
+      } else if (swipe.kind === "volume") {
+        const value = Math.min(Math.max(swipe.from - dy / (swipe.height * 0.6), 0), 1);
+        changeVolume(value);
+        showLevel("volume", value);
+      } else {
+        light = Math.min(Math.max(swipe.from - (dy / (swipe.height * 0.6)) * (LIGHT_MAX - LIGHT_MIN), LIGHT_MIN), LIGHT_MAX);
+        video.style.filter = light === 1 ? "" : `brightness(${light})`;
+        showLevel("light", light);
+      }
+    });
+    /** Ends a swipe. Returns true when the press was a swipe, so it doesn't also count as a tap. */
+    function endSwipe(apply) {
+      const current = swipe;
+      swipe = null;
+      if (!current?.kind) return false;
+      if (current.kind === "seek") {
+        preview = null;
+        seekPv.hidden = true;
+        if (apply) seekTo(current.to); else paint();
+        showControls();
+      } else {
+        clearTimeout(levelTimer);
+        levelTimer = setTimeout(() => (levelEl.hidden = true), 700);
+      }
+      return true;
+    }
     big.addEventListener("click", toggle);
 
     // A mouse or touch press shouldn't leave focus on a control: otherwise the next key press
@@ -395,6 +467,8 @@
     function onFullscreen() {
       const fs = document.fullscreenElement === stage;
       stage.classList.toggle("is-fs", fs);
+      // In full screen every swipe is ours. On the page, up/down still scrolls the page, so only seeking works there.
+      video.style.touchAction = fs ? "none" : "pan-y";
       const b = btn("fs");
       b.innerHTML = icon(fs ? "min" : "max", 20);
       b.title = b.ariaLabel = fs ? "Exit full screen (f)" : "Full screen (f)";
