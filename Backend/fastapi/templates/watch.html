@@ -150,7 +150,7 @@
   let nextCard = null, nextTimer = null;
 
   const streamUrl = (f) => `/play/${encodeURIComponent(f.id)}/${encodeURIComponent(f.name || "video")}`;
-  const externalUrl = (f) => API_TOKEN ? `${location.origin}/dl/${API_TOKEN}/${encodeURIComponent(f.id)}/${encodeURIComponent(f.name || "video")}` : null;
+  const externalUrl = (f) => API_TOKEN ? `${location.origin}/dl/${API_TOKEN}/${encodeURIComponent(f.id)}/${encodeURIComponent(f.name || "video")}${f.sig ? `?sig=${f.sig}` : ""}` : null;
   const intent = (url, pkg) => `intent:${url}#Intent;package=${pkg};type=video/*;end`;
 
   const player = HRPlayer(document.getElementById("w-player"), {
